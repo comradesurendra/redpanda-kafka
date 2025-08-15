@@ -1,0 +1,159 @@
+{{- if .Values.storage.troubleshooting.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "redpanda-k8s.fullname" . }}-storage-troubleshooting
+  labels:
+    {{- include "redpanda-k8s.labels" . | nindent 4 }}
+    app.kubernetes.io/component: documentation
+data:
+  storage-troubleshooting.md: |
+    # Redpanda Storage Troubleshooting Guide
+    
+    ## Common Storage Issues
+    
+    ### 1. PVC Stuck in Pending State
+    
+    **Symptoms:**
+    - PVC remains in "Pending" status
+    - Pods cannot start due to volume mount failures
+    
+    **Diagnosis:**
+    ```bash
+    # Check PVC status
+    kubectl get pvc -l app.kubernetes.io/name={{ include "redpanda-k8s.name" . }}
+    
+    # Describe PVC for events
+    kubectl describe pvc datadir-{{ include "redpanda-k8s.fullname" . }}-0
+    
+    # Check storage class
+    kubectl get storageclass {{ .Values.storage.persistentVolume.storageClass }}
+    
+    # Check available PVs
+    kubectl get pv
+    ```
+    
+    **Solutions:**
+    - Verify storage class exists and is configured correctly
+    - Check if storage provisioner is running
+    - Ensure sufficient storage capacity is available
+    - Verify node affinity and zone constraints
+    
+    ### 2. Disk Space Issues
+    
+    **Symptoms:**
+    - High disk usage alerts
+    - Write failures in Redpanda logs
+    - Performance degradation
+    
+    **Diagnosis:**
+    ```bash
+    # Check disk usage
+    kubectl exec {{ include "redpanda-k8s.fullname" . }}-0 -- df -h /var/lib/redpanda/data
+    
+    # Check Redpanda logs for disk-related errors
+    kubectl logs {{ include "redpanda-k8s.fullname" . }}-0 | grep -i "disk\|space\|storage"
+    
+    # Monitor disk I/O
+    kubectl top pods -l app.kubernetes.io/name={{ include "redpanda-k8s.name" . }}
+    ```
+    
+    **Solutions:**
+    - Increase PVC size (if storage class supports expansion)
+    - Configure log retention policies
+    - Enable log compaction for topics
+    - Add monitoring and alerting for disk usage
+    
+    ### 3. Storage Performance Issues
+    
+    **Symptoms:**
+    - High latency in message production/consumption
+    - Slow broker startup times
+    - I/O wait times in system metrics
+    
+    **Diagnosis:**
+    ```bash
+    # Check storage class performance characteristics
+    kubectl describe storageclass {{ .Values.storage.persistentVolume.storageClass }}
+    
+    # Monitor I/O metrics
+    kubectl exec {{ include "redpanda-k8s.fullname" . }}-0 -- iostat -x 1 5
+    
+    # Check Redpanda metrics
+    kubectl exec {{ include "redpanda-k8s.fullname" . }}-0 -- rpk cluster info
+    ```
+    
+    **Solutions:**
+    - Use SSD-backed storage classes
+    - Optimize storage class parameters (IOPS, throughput)
+    - Consider using local storage for better performance
+    - Tune Redpanda configuration for storage characteristics
+    
+    ### 4. Data Recovery Scenarios
+    
+    **Symptoms:**
+    - Pod crashes with data corruption
+    - Missing or corrupted log segments
+    - Broker fails to start after restart
+    
+    **Diagnosis:**
+    ```bash
+    # Check Redpanda data directory
+    kubectl exec {{ include "redpanda-k8s.fullname" . }}-0 -- ls -la /var/lib/redpanda/data
+    
+    # Verify log segment integrity
+    kubectl exec {{ include "redpanda-k8s.fullname" . }}-0 -- rpk cluster info
+    
+    # Check for filesystem errors
+    kubectl describe pod {{ include "redpanda-k8s.fullname" . }}-0
+    ```
+    
+    **Solutions:**
+    - Restore from backup if available
+    - Use Redpanda's built-in recovery tools
+    - Consider rebuilding broker from cluster replicas
+    - Implement regular backup procedures
+    
+    ## Storage Maintenance Commands
+    
+    ### Resize PVC (if supported)
+    ```bash
+    # Edit PVC to increase size
+    kubectl patch pvc datadir-{{ include "redpanda-k8s.fullname" . }}-0 -p '{"spec":{"resources":{"requests":{"storage":"200Gi"}}}}'
+    
+    # Restart pod to apply changes
+    kubectl delete pod {{ include "redpanda-k8s.fullname" . }}-0
+    ```
+    
+    ### Backup Data Directory
+    ```bash
+    # Create backup of data directory
+    kubectl exec {{ include "redpanda-k8s.fullname" . }}-0 -- tar -czf /tmp/redpanda-backup.tar.gz -C /var/lib/redpanda/data .
+    
+    # Copy backup to local machine
+    kubectl cp {{ include "redpanda-k8s.fullname" . }}-0:/tmp/redpanda-backup.tar.gz ./redpanda-backup.tar.gz
+    ```
+    
+    ### Monitor Storage Health
+    ```bash
+    # Check PVC status
+    kubectl get pvc -l app.kubernetes.io/name={{ include "redpanda-k8s.name" . }} -o wide
+    
+    # Monitor disk usage
+    kubectl exec {{ include "redpanda-k8s.fullname" . }}-0 -- df -h
+    
+    # Check storage I/O
+    kubectl top pods -l app.kubernetes.io/name={{ include "redpanda-k8s.name" . }} --containers
+    ```
+    
+    ## Prevention Best Practices
+    
+    1. **Use appropriate storage classes** optimized for database workloads
+    2. **Monitor disk usage** and set up alerts at 80% and 90% thresholds
+    3. **Implement backup strategies** for critical data
+    4. **Test disaster recovery procedures** regularly
+    5. **Use pod disruption budgets** to prevent data loss during maintenance
+    6. **Configure proper resource limits** to prevent resource exhaustion
+    7. **Use anti-affinity rules** to distribute storage across nodes
+    8. **Regular health checks** of storage infrastructure
+{{- end }}

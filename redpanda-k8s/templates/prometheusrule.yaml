@@ -1,0 +1,104 @@
+{{- if and .Values.monitoring.enabled .Values.monitoring.prometheusRule.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "redpanda-k8s.fullname" . }}
+  {{- if .Values.monitoring.prometheusRule.namespace }}
+  namespace: {{ .Values.monitoring.prometheusRule.namespace }}
+  {{- else }}
+  namespace: {{ .Release.Namespace }}
+  {{- end }}
+  labels:
+    {{- include "redpanda-k8s.labels" . | nindent 4 }}
+    app.kubernetes.io/component: monitoring
+    {{- with .Values.monitoring.prometheusRule.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- with .Values.monitoring.prometheusRule.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  groups:
+    - name: redpanda.rules
+      rules:
+        {{- if .Values.monitoring.prometheusRule.alerts.brokerDown.enabled }}
+        - alert: RedpandaBrokerDown
+          expr: up{job="{{ include "redpanda-k8s.fullname" . }}"} == 0
+          for: 1m
+          labels:
+            severity: critical
+            service: redpanda
+          annotations:
+            summary: "Redpanda broker is down"
+            description: "Redpanda broker {{ "{{ $labels.instance }}" }} has been down for more than 1 minute."
+        {{- end }}
+        
+        {{- if .Values.monitoring.prometheusRule.alerts.highLatency.enabled }}
+        - alert: RedpandaHighLatency
+          expr: redpanda_kafka_request_latency_seconds{quantile="0.99"} > {{ .Values.monitoring.prometheusRule.alerts.highLatency.threshold | div 1000 }}
+          for: 5m
+          labels:
+            severity: warning
+            service: redpanda
+          annotations:
+            summary: "Redpanda high request latency"
+            description: "Redpanda broker {{ "{{ $labels.instance }}" }} has 99th percentile latency above {{ .Values.monitoring.prometheusRule.alerts.highLatency.threshold }}ms for more than 5 minutes."
+        {{- end }}
+        
+        {{- if .Values.monitoring.prometheusRule.alerts.diskUsage.enabled }}
+        - alert: RedpandaHighDiskUsage
+          expr: (redpanda_storage_disk_used_bytes / redpanda_storage_disk_total_bytes) * 100 > {{ .Values.monitoring.prometheusRule.alerts.diskUsage.threshold }}
+          for: 5m
+          labels:
+            severity: warning
+            service: redpanda
+          annotations:
+            summary: "Redpanda high disk usage"
+            description: "Redpanda broker {{ "{{ $labels.instance }}" }} disk usage is above {{ .Values.monitoring.prometheusRule.alerts.diskUsage.threshold }}% for more than 5 minutes."
+        {{- end }}
+        
+        {{- if .Values.monitoring.prometheusRule.alerts.memoryUsage.enabled }}
+        - alert: RedpandaHighMemoryUsage
+          expr: (container_memory_usage_bytes{pod=~"{{ include "redpanda-k8s.fullname" . }}-.*"} / container_spec_memory_limit_bytes) * 100 > {{ .Values.monitoring.prometheusRule.alerts.memoryUsage.threshold }}
+          for: 5m
+          labels:
+            severity: warning
+            service: redpanda
+          annotations:
+            summary: "Redpanda high memory usage"
+            description: "Redpanda broker {{ "{{ $labels.pod }}" }} memory usage is above {{ .Values.monitoring.prometheusRule.alerts.memoryUsage.threshold }}% for more than 5 minutes."
+        {{- end }}
+        
+        {{- if .Values.monitoring.prometheusRule.alerts.cpuUsage.enabled }}
+        - alert: RedpandaHighCPUUsage
+          expr: (rate(container_cpu_usage_seconds_total{pod=~"{{ include "redpanda-k8s.fullname" . }}-.*"}[5m]) / container_spec_cpu_quota * container_spec_cpu_period) * 100 > {{ .Values.monitoring.prometheusRule.alerts.cpuUsage.threshold }}
+          for: 5m
+          labels:
+            severity: warning
+            service: redpanda
+          annotations:
+            summary: "Redpanda high CPU usage"
+            description: "Redpanda broker {{ "{{ $labels.pod }}" }} CPU usage is above {{ .Values.monitoring.prometheusRule.alerts.cpuUsage.threshold }}% for more than 5 minutes."
+        {{- end }}
+        
+        - alert: RedpandaClusterUnhealthy
+          expr: count(up{job="{{ include "redpanda-k8s.fullname" . }}"} == 1) < {{ .Values.statefulset.replicas }}
+          for: 2m
+          labels:
+            severity: critical
+            service: redpanda
+          annotations:
+            summary: "Redpanda cluster is unhealthy"
+            description: "Less than {{ .Values.statefulset.replicas }} Redpanda brokers are available. Current available: {{ "{{ $value }}" }}"
+        
+        - alert: RedpandaPartitionUnderReplicated
+          expr: redpanda_cluster_partition_under_replicated_replicas > 0
+          for: 5m
+          labels:
+            severity: warning
+            service: redpanda
+          annotations:
+            summary: "Redpanda partitions are under-replicated"
+            description: "{{ "{{ $value }}" }} partitions are under-replicated in the Redpanda cluster."
+{{- end }}

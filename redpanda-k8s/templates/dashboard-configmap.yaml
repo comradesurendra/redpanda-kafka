@@ -1,0 +1,113 @@
+{{- if .Values.dashboard.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "redpanda-k8s.fullname" . }}-dashboard-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "redpanda-k8s.labels" . | nindent 4 }}
+    app.kubernetes.io/component: dashboard
+data:
+  config.yaml: |
+    kafka:
+      brokers:
+        {{- $fullName := include "redpanda-k8s.fullname" . }}
+        {{- range $i := until (int .Values.statefulset.replicas) }}
+        - {{ $fullName }}-{{ $i }}.{{ $fullName }}-headless.{{ $.Release.Namespace }}.svc.cluster.local:9092
+        {{- end }}
+      {{- if .Values.auth.enabled }}
+      sasl:
+        enabled: true
+        mechanism: {{ .Values.auth.sasl.mechanism | default "SCRAM-SHA-256" }}
+        username: {{ .Values.auth.sasl.superuser.username | default "admin" }}
+        password: {{ .Values.auth.sasl.superuser.password | default "admin" }}
+      {{- end }}
+      {{- if .Values.tls.kafka.enabled }}
+      tls:
+        enabled: true
+        {{- if .Values.tls.kafka.cert.existingSecret }}
+        caFilepath: /etc/ssl/certs/ca.crt
+        certFilepath: /etc/ssl/certs/tls.crt
+        keyFilepath: /etc/ssl/certs/tls.key
+        {{- end }}
+        insecureSkipTlsVerify: false
+      {{- end }}
+      
+    redpanda:
+      adminApi:
+        enabled: true
+        urls:
+          {{- range $i := until (int .Values.statefulset.replicas) }}
+          - http://{{ $fullName }}-{{ $i }}.{{ $fullName }}-headless.{{ $.Release.Namespace }}.svc.cluster.local:9644
+          {{- end }}
+        {{- if .Values.tls.admin.enabled }}
+        tls:
+          enabled: true
+          {{- if .Values.tls.admin.cert.existingSecret }}
+          caFilepath: /etc/ssl/certs/ca.crt
+          certFilepath: /etc/ssl/certs/tls.crt
+          keyFilepath: /etc/ssl/certs/tls.key
+          {{- end }}
+          insecureSkipTlsVerify: false
+        {{- end }}
+    
+    server:
+      listenPort: 8080
+      gracefulShutdownTimeout: 30s
+      readTimeout: 30s
+      writeTimeout: 30s
+      idleTimeout: 30s
+      compressionLevel: 4
+      basePath: {{ .Values.dashboard.config.basePath | default "" | quote }}
+      setBasePathFromXForwardedPrefix: {{ .Values.dashboard.config.setBasePathFromXForwardedPrefix | default false }}
+      stripPrefix: {{ .Values.dashboard.config.stripPrefix | default false }}
+      
+    logger:
+      level: {{ .Values.dashboard.config.logLevel | default "info" }}
+      
+    # Minimal configuration to avoid license warnings
+    # Note: License warnings are cosmetic and don't affect functionality
+      
+    {{- if .Values.dashboard.config.connect.enabled }}
+    connect:
+      enabled: true
+      clusters:
+        - name: {{ .Values.dashboard.config.connect.clusterName | default "local" }}
+          url: {{ .Values.dashboard.config.connect.url | quote }}
+          {{- if .Values.dashboard.config.connect.tls.enabled }}
+          tls:
+            enabled: true
+            caFilepath: {{ .Values.dashboard.config.connect.tls.caFilepath | default "/etc/ssl/certs/ca.crt" }}
+            certFilepath: {{ .Values.dashboard.config.connect.tls.certFilepath | default "/etc/ssl/certs/tls.crt" }}
+            keyFilepath: {{ .Values.dashboard.config.connect.tls.keyFilepath | default "/etc/ssl/certs/tls.key" }}
+            insecureSkipTlsVerify: {{ .Values.dashboard.config.connect.tls.insecureSkipTlsVerify | default false }}
+          {{- end }}
+          {{- if .Values.dashboard.config.connect.username }}
+          username: {{ .Values.dashboard.config.connect.username | quote }}
+          password: {{ .Values.dashboard.config.connect.password | quote }}
+          {{- end }}
+    {{- end }}
+    
+    {{- if .Values.dashboard.config.schemaRegistry.enabled }}
+    schemaRegistry:
+      enabled: true
+      urls:
+        {{- range .Values.dashboard.config.schemaRegistry.urls }}
+        - {{ . | quote }}
+        {{- end }}
+      {{- if .Values.dashboard.config.schemaRegistry.username }}
+      username: {{ .Values.dashboard.config.schemaRegistry.username | quote }}
+      password: {{ .Values.dashboard.config.schemaRegistry.password | quote }}
+      {{- end }}
+      {{- if .Values.dashboard.config.schemaRegistry.tls.enabled }}
+      tls:
+        enabled: true
+        caFilepath: {{ .Values.dashboard.config.schemaRegistry.tls.caFilepath | default "/etc/ssl/certs/ca.crt" }}
+        certFilepath: {{ .Values.dashboard.config.schemaRegistry.tls.certFilepath | default "/etc/ssl/certs/tls.crt" }}
+        keyFilepath: {{ .Values.dashboard.config.schemaRegistry.tls.keyFilepath | default "/etc/ssl/certs/tls.key" }}
+        insecureSkipTlsVerify: {{ .Values.dashboard.config.schemaRegistry.tls.insecureSkipTlsVerify | default false }}
+      {{- end }}
+    {{- end }}
+    
+    # Remove enterprise and analytics sections for now
+{{- end }}

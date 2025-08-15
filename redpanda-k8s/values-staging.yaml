@@ -1,0 +1,162 @@
+# Staging environment values for redpanda-k8s
+# This file extends the base values.yaml with staging-specific configurations
+
+# Redpanda image configuration
+image:
+  repository: redpandadata/redpanda
+  tag: "v23.2.15"  # Use specific version for staging
+  pullPolicy: IfNotPresent
+
+# StatefulSet configuration - smaller for staging
+statefulset:
+  replicas: 3
+  updateStrategy:
+    type: RollingUpdate
+  podManagementPolicy: Parallel
+
+# Resource configuration - reduced for staging
+resources:
+  requests:
+    cpu: 500m
+    memory: 1Gi
+  limits:
+    cpu: 1000m
+    memory: 2Gi
+
+# Storage configuration - smaller volumes for staging
+storage:
+  persistentVolume:
+    enabled: true
+    size: 50Gi  # Reduced size for staging
+    storageClass: ""
+    accessModes:
+      - ReadWriteOnce
+  
+  validation:
+    enabled: true
+    checkCapacity: true
+    checkNodeResources: true
+  
+  monitoring:
+    enabled: true
+    diskUsageThreshold: 75
+    diskUsageCriticalThreshold: 85
+
+# Service configuration
+service:
+  type: ClusterIP
+  ports:
+    kafka: 9092
+    admin: 9644
+    rpc: 33145
+    metrics: 9644
+
+# Redpanda configuration - staging optimized
+config:
+  cluster:
+    kafka_api_version: "4.0"
+    enable_transactions: true
+    enable_idempotence: true
+    
+    # Performance settings - staging optimized
+    log_segment_size: 536870912   # 512MB
+    log_retention_ms: 259200000   # 3 days
+    
+    # Cluster settings
+    auto_create_topics_enabled: true
+    default_topic_replications: 2  # Reduced for staging
+
+# Monitoring configuration
+monitoring:
+  enabled: true
+  serviceMonitor:
+    enabled: true
+    interval: 30s
+    scrapeTimeout: 10s
+  grafana:
+    enabled: true
+    dashboards:
+      enabled: true
+      labels:
+        grafana_dashboard: "1"
+        environment: "staging"
+  prometheusRule:
+    enabled: true
+    alerts:
+      brokerDown:
+        enabled: true
+        threshold: 1
+      highLatency:
+        enabled: true
+        threshold: 200  # Higher threshold for staging
+      diskUsage:
+        enabled: true
+        threshold: 75   # Lower threshold for staging
+      memoryUsage:
+        enabled: true
+        threshold: 85
+      cpuUsage:
+        enabled: true
+        threshold: 75
+
+# Authentication - disabled for staging
+auth:
+  enabled: false
+
+# TLS - disabled for staging
+tls:
+  enabled: false
+
+# Network security - relaxed for staging
+networkPolicy:
+  enabled: false
+
+# Additional labels for staging
+labels:
+  environment: staging
+  team: platform
+  cost-center: engineering
+
+annotations:
+  deployment.kubernetes.io/revision: "1"
+  environment: staging
+
+# Dashboard configuration for staging
+dashboard:
+  enabled: true
+  replicas: 1
+  
+  image:
+    repository: redpandadata/console
+    tag: "v2.3.8"
+    pullPolicy: IfNotPresent
+  
+  service:
+    type: NodePort  # Use NodePort for easier access in staging
+    port: 8080
+    nodePort: 30080
+  
+  ingress:
+    enabled: true
+    className: "nginx"
+    annotations:
+      nginx.ingress.kubernetes.io/rewrite-target: /
+      nginx.ingress.kubernetes.io/ssl-redirect: "false"
+    hosts:
+      - host: redpanda-console-staging.local
+        paths:
+          - path: /
+            pathType: Prefix
+  
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+  
+  config:
+    logLevel: "debug"  # More verbose logging for staging
+    topicDocumentation:
+      enabled: true

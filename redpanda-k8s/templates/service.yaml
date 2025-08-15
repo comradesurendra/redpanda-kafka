@@ -1,0 +1,83 @@
+{{/*
+ClusterIP Service for load-balanced broker access
+*/}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "redpanda-k8s.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "redpanda-k8s.labels" . | nindent 4 }}
+    app.kubernetes.io/component: broker
+  {{- with .Values.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    - name: kafka
+      port: {{ .Values.service.ports.kafka }}
+      targetPort: kafka
+      protocol: TCP
+    - name: admin
+      port: {{ .Values.service.ports.admin }}
+      targetPort: admin
+      protocol: TCP
+    - name: rpc
+      port: {{ .Values.service.ports.rpc }}
+      targetPort: rpc
+      protocol: TCP
+    {{- if .Values.monitoring.enabled }}
+    - name: metrics
+      port: {{ .Values.service.ports.metrics }}
+      targetPort: metrics
+      protocol: TCP
+    {{- end }}
+  selector:
+    {{- include "redpanda-k8s.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: broker
+---
+{{/*
+Headless Service for direct broker discovery
+*/}}
+{{- if .Values.headlessService.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "redpanda-k8s.fullname" . }}-headless
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "redpanda-k8s.labels" . | nindent 4 }}
+    app.kubernetes.io/component: broker
+  {{- with .Values.headlessService.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: ClusterIP
+  clusterIP: None
+  publishNotReadyAddresses: true
+  ports:
+    - name: kafka
+      port: {{ .Values.service.ports.kafka }}
+      targetPort: kafka
+      protocol: TCP
+    - name: admin
+      port: {{ .Values.service.ports.admin }}
+      targetPort: admin
+      protocol: TCP
+    - name: rpc
+      port: {{ .Values.service.ports.rpc }}
+      targetPort: rpc
+      protocol: TCP
+    {{- if .Values.monitoring.enabled }}
+    - name: metrics
+      port: {{ .Values.service.ports.metrics }}
+      targetPort: metrics
+      protocol: TCP
+    {{- end }}
+  selector:
+    {{- include "redpanda-k8s.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: broker
+{{- end }}

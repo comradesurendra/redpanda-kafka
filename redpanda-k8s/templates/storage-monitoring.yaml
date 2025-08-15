@@ -1,0 +1,126 @@
+{{- if and .Values.monitoring.enabled .Values.storage.monitoring.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "redpanda-k8s.fullname" . }}-storage-monitoring
+  labels:
+    {{- include "redpanda-k8s.labels" . | nindent 4 }}
+    app.kubernetes.io/component: monitoring
+data:
+  storage-alerts.yaml: |
+    groups:
+    - name: redpanda-storage
+      rules:
+      # Disk usage alerts
+      - alert: RedpandaDiskUsageHigh
+        expr: |
+          (
+            kubelet_volume_stats_used_bytes{persistentvolumeclaim=~"datadir-{{ include "redpanda-k8s.fullname" . }}-.*"}
+            /
+            kubelet_volume_stats_capacity_bytes{persistentvolumeclaim=~"datadir-{{ include "redpanda-k8s.fullname" . }}-.*"}
+          ) * 100 > {{ .Values.storage.monitoring.diskUsageThreshold }}
+        for: 5m
+        labels:
+          severity: warning
+          component: storage
+        annotations:
+          summary: "Redpanda broker disk usage is high"
+          description: "Disk usage for Redpanda broker {{ "{{ $labels.persistentvolumeclaim }}" }} is {{ "{{ $value | humanizePercentage }}" }}"
+      
+      # Disk usage critical
+      - alert: RedpandaDiskUsageCritical
+        expr: |
+          (
+            kubelet_volume_stats_used_bytes{persistentvolumeclaim=~"datadir-{{ include "redpanda-k8s.fullname" . }}-.*"}
+            /
+            kubelet_volume_stats_capacity_bytes{persistentvolumeclaim=~"datadir-{{ include "redpanda-k8s.fullname" . }}-.*"}
+          ) * 100 > {{ .Values.storage.monitoring.diskUsageCriticalThreshold }}
+        for: 2m
+        labels:
+          severity: critical
+          component: storage
+        annotations:
+          summary: "Redpanda broker disk usage is critically high"
+          description: "Disk usage for Redpanda broker {{ "{{ $labels.persistentvolumeclaim }}" }} is {{ "{{ $value | humanizePercentage }}" }}. Immediate action required."
+      
+      # PVC pending
+      - alert: RedpandaPVCPending
+        expr: |
+          kube_persistentvolumeclaim_status_phase{persistentvolumeclaim=~"datadir-{{ include "redpanda-k8s.fullname" . }}-.*", phase="Pending"} == 1
+        for: 5m
+        labels:
+          severity: warning
+          component: storage
+        annotations:
+          summary: "Redpanda PVC is pending"
+          description: "PVC {{ "{{ $labels.persistentvolumeclaim }}" }} has been pending for more than 5 minutes"
+      
+      # Storage I/O errors
+      - alert: RedpandaStorageIOErrors
+        expr: |
+          increase(node_filesystem_device_error_total{device=~"/dev/.*"}[5m]) > 0
+        for: 1m
+        labels:
+          severity: critical
+          component: storage
+        annotations:
+          summary: "Storage I/O errors detected"
+          description: "Storage device {{ "{{ $labels.device }}" }} on node {{ "{{ $labels.instance }}" }} is experiencing I/O errors"
+
+  storage-dashboard.json: |
+    {
+      "dashboard": {
+        "id": null,
+        "title": "Redpanda Storage Monitoring",
+        "tags": ["redpanda", "storage"],
+        "timezone": "browser",
+        "panels": [
+          {
+            "id": 1,
+            "title": "Disk Usage by Broker",
+            "type": "stat",
+            "targets": [
+              {
+                "expr": "(kubelet_volume_stats_used_bytes{persistentvolumeclaim=~\"datadir-{{ include "redpanda-k8s.fullname" . }}-.*\"} / kubelet_volume_stats_capacity_bytes{persistentvolumeclaim=~\"datadir-{{ include "redpanda-k8s.fullname" . }}-.*\"}) * 100",
+                "legendFormat": "{{ "{{ persistentvolumeclaim }}" }}"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "unit": "percent",
+                "min": 0,
+                "max": 100,
+                "thresholds": {
+                  "steps": [
+                    {"color": "green", "value": null},
+                    {"color": "yellow", "value": {{ .Values.storage.monitoring.diskUsageThreshold }}},
+                    {"color": "red", "value": {{ .Values.storage.monitoring.diskUsageCriticalThreshold }}}
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "id": 2,
+            "title": "Storage I/O Operations",
+            "type": "graph",
+            "targets": [
+              {
+                "expr": "rate(container_fs_reads_total{container=\"redpanda\"}[5m])",
+                "legendFormat": "Reads - {{ "{{ pod }}" }}"
+              },
+              {
+                "expr": "rate(container_fs_writes_total{container=\"redpanda\"}[5m])",
+                "legendFormat": "Writes - {{ "{{ pod }}" }}"
+              }
+            ]
+          }
+        ],
+        "time": {
+          "from": "now-1h",
+          "to": "now"
+        },
+        "refresh": "30s"
+      }
+    }
+{{- end }}

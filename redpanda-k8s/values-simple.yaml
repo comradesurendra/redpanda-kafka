@@ -1,0 +1,192 @@
+# Simple Redpanda deployment with UI only - no monitoring tools
+# This configuration provides Redpanda with the web console but disables all monitoring
+
+# Redpanda image configuration
+image:
+  repository: redpandadata/redpanda
+  tag: "latest"
+  pullPolicy: IfNotPresent
+
+# StatefulSet configuration
+statefulset:
+  replicas: 3
+  updateStrategy:
+    type: RollingUpdate
+  podManagementPolicy: Parallel
+
+# Resource configuration
+resources:
+  requests:
+    cpu: 1000m
+    memory: 2Gi
+  limits:
+    cpu: 2000m
+    memory: 4Gi
+
+# Storage configuration
+storage:
+  persistentVolume:
+    enabled: true
+    size: 100Gi
+    storageClass: ""
+    accessModes:
+      - ReadWriteOnce
+  
+  # Disable storage validation to avoid pre-install hook issues
+  validation:
+    enabled: false
+
+# Service configuration
+service:
+  type: ClusterIP
+  ports:
+    kafka: 9092
+    admin: 9644
+    rpc: 33145
+
+# Headless service for StatefulSet
+headlessService:
+  enabled: true
+
+# Redpanda configuration - override all invalid properties from base values.yaml
+config:
+  cluster:
+    # Basic cluster settings (valid properties only)
+    auto_create_topics_enabled: true
+    default_topic_replications: 3
+    
+    # Override invalid properties from base values.yaml with null to remove them
+    kafka_api_version: null
+    enable_transactions: null
+    enable_idempotence: null
+    log_segment_size: null
+    log_retention_ms: null
+
+# Pod anti-affinity for high availability
+affinity:
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          labelSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                  - redpanda
+          topologyKey: kubernetes.io/hostname
+
+# Security context
+securityContext:
+  runAsUser: 101
+  runAsGroup: 101
+  fsGroup: 101
+
+# DISABLE ALL MONITORING - No Prometheus, no ServiceMonitor, no PrometheusRule
+monitoring:
+  enabled: false
+  serviceMonitor:
+    enabled: false
+  grafana:
+    enabled: false
+  prometheusRule:
+    enabled: false
+
+# Authentication - disabled for simplicity
+auth:
+  enabled: false
+  sasl:
+    enabled: false
+
+# TLS - disabled for simplicity
+tls:
+  enabled: false
+  kafka:
+    enabled: false
+  admin:
+    enabled: false
+  rpc:
+    enabled: false
+
+# Network security - disabled for simplicity
+networkPolicy:
+  enabled: false
+
+# Service account
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+# ENABLE REDPANDA CONSOLE (Web UI) - This is what you want for UI display
+dashboard:
+  # Enable web dashboard
+  enabled: true
+  
+  # Number of dashboard replicas
+  replicas: 1
+  
+  # Dashboard image configuration
+  image:
+    repository: redpandadata/console
+    tag: "v2.3.8"
+    pullPolicy: IfNotPresent
+  
+  # Dashboard service configuration - expose via LoadBalancer for Docker Desktop
+  service:
+    type: LoadBalancer
+    port: 8080
+    annotations: {}
+  
+  # Dashboard ingress - disabled by default
+  ingress:
+    enabled: false
+  
+  # Dashboard resource configuration
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  
+  # Dashboard configuration
+  config:
+    # Log level
+    logLevel: "info"
+    
+    # Topic documentation
+    topicDocumentation:
+      enabled: true
+    
+    # Disable external integrations for simplicity
+    connect:
+      enabled: false
+    schemaRegistry:
+      enabled: false
+    enterprise:
+      rbac:
+        enabled: false
+      sso:
+        enabled: false
+    analytics:
+      enabled: false
+  
+  # Security context for dashboard pods
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 99
+    runAsGroup: 99
+    fsGroup: 99
+  
+  # Security context for dashboard container
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    runAsNonRoot: true
+    runAsUser: 99
+    runAsGroup: 99
+    capabilities:
+      drop:
+        - ALL

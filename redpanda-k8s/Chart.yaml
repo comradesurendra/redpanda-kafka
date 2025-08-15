@@ -1,0 +1,25 @@
+apiVersion: v2
+name: redpanda-k8s
+description: A Helm chart for deploying Redpanda Community Edition on Kubernetes with monitoring and observability
+type: application
+version: 0.1.0
+appVersion: "latest"
+keywords:
+  - redpanda
+  - kafka
+  - streaming
+  - messaging
+  - monitoring
+  - prometheus
+  - grafana
+home: https://redpanda.com
+sources:
+  - https://github.com/redpanda-data/redpanda
+maintainers:
+  - name: Platform Team
+    email: platform@company.com
+annotations:
+  # Monitoring and observability features
+  monitoring.enabled: "true"
+  prometheus.io/scrape: "true"
+  grafana.com/dashboards: "true"

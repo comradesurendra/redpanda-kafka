@@ -1,0 +1,25 @@
+1. Get the Redpanda cluster status by running:
+   kubectl get pods -l "app.kubernetes.io/name={{ include "redpanda-k8s.name" . }},app.kubernetes.io/instance={{ .Release.Name }}" -n {{ .Release.Namespace }}
+
+2. To connect to your Redpanda cluster from within the cluster, use:
+   {{ include "redpanda-k8s.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.service.ports.kafka }}
+
+3. To test the cluster, you can run a temporary pod:
+   kubectl run redpanda-test --rm -i --tty --image=redpandadata/redpanda:latest --restart=Never -- /bin/bash
+
+4. From within the test pod, create a topic:
+   rpk topic create test-topic --brokers {{ include "redpanda-k8s.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.service.ports.kafka }}
+
+5. Produce messages:
+   rpk topic produce test-topic --brokers {{ include "redpanda-k8s.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.service.ports.kafka }}
+
+6. Consume messages:
+   rpk topic consume test-topic --brokers {{ include "redpanda-k8s.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.service.ports.kafka }}
+
+{{- if .Values.monitoring.enabled }}
+
+7. Monitoring is enabled. Metrics are available at:
+   http://{{ include "redpanda-k8s.fullname" . }}-0.{{ include "redpanda-k8s.fullname" . }}-headless.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.service.ports.admin }}/metrics
+{{- end }}
+
+For more information about Redpanda, visit: https://docs.redpanda.com/

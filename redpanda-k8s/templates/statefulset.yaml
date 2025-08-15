@@ -1,0 +1,259 @@
+{{/* Validate storage configuration */}}
+{{- include "redpanda-k8s.validateStorage" . -}}
+{{/* Validate security configuration */}}
+{{- include "redpanda-k8s.validateSecurity" . -}}
+
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "redpanda-k8s.fullname" . }}
+  labels:
+    {{- include "redpanda-k8s.labels" . | nindent 4 }}
+    {{- with .Values.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- with .Values.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  serviceName: {{ include "redpanda-k8s.fullname" . }}-headless
+  replicas: {{ .Values.statefulset.replicas }}
+  updateStrategy:
+    type: {{ .Values.statefulset.updateStrategy.type }}
+  podManagementPolicy: {{ .Values.statefulset.podManagementPolicy }}
+  selector:
+    matchLabels:
+      {{- include "redpanda-k8s.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "redpanda-k8s.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: broker
+        {{- with .Values.labels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.annotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "redpanda-k8s.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.securityContext | nindent 8 }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: redpanda
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: kafka
+              containerPort: {{ .Values.service.ports.kafka }}
+              protocol: TCP
+            - name: admin
+              containerPort: {{ .Values.service.ports.admin }}
+              protocol: TCP
+            - name: rpc
+              containerPort: {{ .Values.service.ports.rpc }}
+              protocol: TCP
+            {{- if .Values.monitoring.enabled }}
+            - name: metrics
+              containerPort: {{ .Values.service.ports.metrics }}
+              protocol: TCP
+            {{- end }}
+          env:
+            - name: REDPANDA_ENVIRONMENT
+              value: "kubernetes"
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+          command:
+            - /bin/bash
+            - -c
+            - |
+              NODE_ID=$(echo $POD_NAME | sed 's/.*-//')
+              # Copy config to writable location
+              cp /etc/redpanda/redpanda.yaml /tmp/redpanda.yaml
+              exec /usr/bin/rpk redpanda start \
+                --config=/tmp/redpanda.yaml \
+                --kafka-addr=PLAINTEXT://0.0.0.0:{{ .Values.service.ports.kafka }} \
+                --advertise-kafka-addr=PLAINTEXT://$POD_NAME.{{ include "redpanda-k8s.fullname" . }}-headless.$POD_NAMESPACE.svc.cluster.local:{{ .Values.service.ports.kafka }} \
+                --pandaproxy-addr=0.0.0.0:8082 \
+                --advertise-pandaproxy-addr=$POD_NAME.{{ include "redpanda-k8s.fullname" . }}-headless.$POD_NAMESPACE.svc.cluster.local:8082 \
+                --schema-registry-addr=0.0.0.0:8081 \
+                --rpc-addr=0.0.0.0:{{ .Values.service.ports.rpc }} \
+                --advertise-rpc-addr=$POD_NAME.{{ include "redpanda-k8s.fullname" . }}-headless.$POD_NAMESPACE.svc.cluster.local:{{ .Values.service.ports.rpc }} \
+                --smp=1 \
+                --memory=1G \
+                --reserve-memory=0M \
+                --overprovisioned \
+                --node-id=$NODE_ID \
+                --check=false
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: datadir
+              mountPath: /var/lib/redpanda/data
+              {{- if .Values.storage.persistentVolume.subPath }}
+              subPath: {{ .Values.storage.persistentVolume.subPath }}
+              {{- end }}
+            - name: config
+              mountPath: /etc/redpanda
+            {{- if .Values.auth.sasl.enabled }}
+            - name: auth-secret
+              mountPath: /etc/redpanda/auth
+              readOnly: true
+            {{- end }}
+            {{- if .Values.tls.kafka.enabled }}
+            - name: kafka-tls
+              mountPath: /etc/tls/kafka
+              readOnly: true
+            {{- end }}
+            {{- if .Values.tls.admin.enabled }}
+            - name: admin-tls
+              mountPath: /etc/tls/admin
+              readOnly: true
+            {{- end }}
+            {{- if .Values.tls.rpc.enabled }}
+            - name: rpc-tls
+              mountPath: /etc/tls/rpc
+              readOnly: true
+            {{- end }}
+            {{- if .Values.storage.additionalVolumeMounts }}
+            {{- toYaml .Values.storage.additionalVolumeMounts | nindent 12 }}
+            {{- end }}
+          readinessProbe:
+            httpGet:
+              path: /v1/status/ready
+              port: {{ .Values.service.ports.admin }}
+              scheme: {{ if .Values.tls.admin.enabled }}HTTPS{{ else }}HTTP{{ end }}
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            successThreshold: 1
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /v1/status/ready
+              port: {{ .Values.service.ports.admin }}
+              scheme: {{ if .Values.tls.admin.enabled }}HTTPS{{ else }}HTTP{{ end }}
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 10
+            successThreshold: 1
+            failureThreshold: 5
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "redpanda-k8s.fullname" . }}-config
+        {{- if .Values.auth.sasl.enabled }}
+        - name: auth-secret
+          secret:
+            secretName: {{ include "redpanda-k8s.fullname" . }}-auth
+            defaultMode: 0400
+        {{- end }}
+        {{- if .Values.tls.kafka.enabled }}
+        - name: kafka-tls
+          secret:
+            secretName: {{ .Values.tls.kafka.cert.existingSecret | default (printf "%s-kafka-tls" (include "redpanda-k8s.fullname" .)) }}
+            defaultMode: 0400
+        {{- end }}
+        {{- if .Values.tls.admin.enabled }}
+        - name: admin-tls
+          secret:
+            secretName: {{ .Values.tls.admin.cert.existingSecret | default (printf "%s-admin-tls" (include "redpanda-k8s.fullname" .)) }}
+            defaultMode: 0400
+        {{- end }}
+        {{- if .Values.tls.rpc.enabled }}
+        - name: rpc-tls
+          secret:
+            secretName: {{ .Values.tls.rpc.cert.existingSecret | default (printf "%s-rpc-tls" (include "redpanda-k8s.fullname" .)) }}
+            defaultMode: 0400
+        {{- end }}
+  {{- if .Values.storage.persistentVolume.enabled }}
+  volumeClaimTemplates:
+    - metadata:
+        name: datadir
+        labels:
+          {{- include "redpanda-k8s.labels" . | nindent 10 }}
+          app.kubernetes.io/component: storage
+        {{- with .Values.storage.persistentVolume.annotations }}
+        annotations:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+      spec:
+        accessModes:
+          {{- range .Values.storage.persistentVolume.accessModes }}
+          - {{ . }}
+          {{- end }}
+        {{- if .Values.storage.persistentVolume.storageClass }}
+        {{- if ne .Values.storage.persistentVolume.storageClass "-" }}
+        storageClassName: {{ .Values.storage.persistentVolume.storageClass }}
+        {{- end }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.storage.persistentVolume.size }}
+        {{- if .Values.storage.persistentVolume.selector }}
+        selector:
+          {{- toYaml .Values.storage.persistentVolume.selector | nindent 10 }}
+        {{- end }}
+    {{- range .Values.storage.additionalVolumeClaimTemplates }}
+    - metadata:
+        name: {{ .name }}
+        labels:
+          {{- include "redpanda-k8s.labels" $ | nindent 10 }}
+          app.kubernetes.io/component: storage
+        {{- with .annotations }}
+        annotations:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+      spec:
+        accessModes:
+          {{- range .accessModes }}
+          - {{ . }}
+          {{- end }}
+        {{- if .storageClass }}
+        {{- if ne .storageClass "-" }}
+        storageClassName: {{ .storageClass }}
+        {{- end }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .size }}
+        {{- if .selector }}
+        selector:
+          {{- toYaml .selector | nindent 10 }}
+        {{- end }}
+    {{- end }}
+  {{- else }}
+        - name: datadir
+          emptyDir:
+            {{- if .Values.storage.emptyDir.sizeLimit }}
+            sizeLimit: {{ .Values.storage.emptyDir.sizeLimit }}
+            {{- end }}
+        {{- range .Values.storage.additionalVolumes }}
+        - name: {{ .name }}
+          {{- toYaml .spec | nindent 10 }}
+        {{- end }}
+  {{- end }}

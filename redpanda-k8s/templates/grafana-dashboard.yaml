@@ -1,0 +1,208 @@
+{{- if and .Values.monitoring.enabled .Values.monitoring.grafana.enabled .Values.monitoring.grafana.dashboards.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "redpanda-k8s.fullname" . }}-grafana-dashboard
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "redpanda-k8s.labels" . | nindent 4 }}
+    app.kubernetes.io/component: monitoring
+    {{- with .Values.monitoring.grafana.dashboards.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- with .Values.monitoring.grafana.dashboards.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+data:
+  redpanda-dashboard.json: |
+    {
+      "dashboard": {
+        "id": null,
+        "title": "Redpanda Cluster Overview",
+        "tags": ["redpanda", "kafka"],
+        "style": "dark",
+        "timezone": "browser",
+        "refresh": "30s",
+        "time": {
+          "from": "now-1h",
+          "to": "now"
+        },
+        "panels": [
+          {
+            "id": 1,
+            "title": "Cluster Status",
+            "type": "stat",
+            "targets": [
+              {
+                "expr": "count(up{job=\"{{ include "redpanda-k8s.fullname" . }}\"})",
+                "legendFormat": "Total Brokers"
+              },
+              {
+                "expr": "count(up{job=\"{{ include "redpanda-k8s.fullname" . }}\"} == 1)",
+                "legendFormat": "Healthy Brokers"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "color": {
+                  "mode": "thresholds"
+                },
+                "thresholds": {
+                  "steps": [
+                    {"color": "red", "value": 0},
+                    {"color": "yellow", "value": 2},
+                    {"color": "green", "value": 3}
+                  ]
+                }
+              }
+            },
+            "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0}
+          },
+          {
+            "id": 2,
+            "title": "Request Rate",
+            "type": "graph",
+            "targets": [
+              {
+                "expr": "sum(rate(redpanda_kafka_request_total[5m])) by (instance)",
+                "legendFormat": "{{ "{{instance}}" }}"
+              }
+            ],
+            "yAxes": [
+              {"label": "Requests/sec", "min": 0}
+            ],
+            "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0}
+          },
+          {
+            "id": 3,
+            "title": "Request Latency (99th percentile)",
+            "type": "graph",
+            "targets": [
+              {
+                "expr": "redpanda_kafka_request_latency_seconds{quantile=\"0.99\"}",
+                "legendFormat": "{{ "{{instance}}" }}"
+              }
+            ],
+            "yAxes": [
+              {"label": "Latency (seconds)", "min": 0}
+            ],
+            "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8}
+          },
+          {
+            "id": 4,
+            "title": "Disk Usage",
+            "type": "graph",
+            "targets": [
+              {
+                "expr": "(redpanda_storage_disk_used_bytes / redpanda_storage_disk_total_bytes) * 100",
+                "legendFormat": "{{ "{{instance}}" }}"
+              }
+            ],
+            "yAxes": [
+              {"label": "Usage (%)", "min": 0, "max": 100}
+            ],
+            "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8}
+          },
+          {
+            "id": 5,
+            "title": "Memory Usage",
+            "type": "graph",
+            "targets": [
+              {
+                "expr": "(container_memory_usage_bytes{pod=~\"{{ include "redpanda-k8s.fullname" . }}-.*\"} / container_spec_memory_limit_bytes) * 100",
+                "legendFormat": "{{ "{{pod}}" }}"
+              }
+            ],
+            "yAxes": [
+              {"label": "Usage (%)", "min": 0, "max": 100}
+            ],
+            "gridPos": {"h": 8, "w": 12, "x": 0, "y": 16}
+          },
+          {
+            "id": 6,
+            "title": "CPU Usage",
+            "type": "graph",
+            "targets": [
+              {
+                "expr": "(rate(container_cpu_usage_seconds_total{pod=~\"{{ include "redpanda-k8s.fullname" . }}-.*\"}[5m]) / container_spec_cpu_quota * container_spec_cpu_period) * 100",
+                "legendFormat": "{{ "{{pod}}" }}"
+              }
+            ],
+            "yAxes": [
+              {"label": "Usage (%)", "min": 0, "max": 100}
+            ],
+            "gridPos": {"h": 8, "w": 12, "x": 12, "y": 16}
+          },
+          {
+            "id": 7,
+            "title": "Topic Count",
+            "type": "stat",
+            "targets": [
+              {
+                "expr": "redpanda_cluster_topics",
+                "legendFormat": "Topics"
+              }
+            ],
+            "gridPos": {"h": 4, "w": 6, "x": 0, "y": 24}
+          },
+          {
+            "id": 8,
+            "title": "Partition Count",
+            "type": "stat",
+            "targets": [
+              {
+                "expr": "redpanda_cluster_partitions",
+                "legendFormat": "Partitions"
+              }
+            ],
+            "gridPos": {"h": 4, "w": 6, "x": 6, "y": 24}
+          },
+          {
+            "id": 9,
+            "title": "Under-replicated Partitions",
+            "type": "stat",
+            "targets": [
+              {
+                "expr": "redpanda_cluster_partition_under_replicated_replicas",
+                "legendFormat": "Under-replicated"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "color": {
+                  "mode": "thresholds"
+                },
+                "thresholds": {
+                  "steps": [
+                    {"color": "green", "value": 0},
+                    {"color": "red", "value": 1}
+                  ]
+                }
+              }
+            },
+            "gridPos": {"h": 4, "w": 6, "x": 12, "y": 24}
+          },
+          {
+            "id": 10,
+            "title": "Network I/O",
+            "type": "graph",
+            "targets": [
+              {
+                "expr": "sum(rate(redpanda_kafka_request_bytes_total[5m])) by (instance)",
+                "legendFormat": "{{ "{{instance}}" }} - Bytes In"
+              },
+              {
+                "expr": "sum(rate(redpanda_kafka_response_bytes_total[5m])) by (instance)",
+                "legendFormat": "{{ "{{instance}}" }} - Bytes Out"
+              }
+            ],
+            "yAxes": [
+              {"label": "Bytes/sec", "min": 0}
+            ],
+            "gridPos": {"h": 8, "w": 24, "x": 0, "y": 28}
+          }
+        ]
+      }
+    }
+{{- end }}

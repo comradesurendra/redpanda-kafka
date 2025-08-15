@@ -1,0 +1,15 @@
+# Redpanda values without monitoring dependencies
+# Use this for initial deployment when Prometheus Operator is not installed
+
+# Disable monitoring to avoid CRD dependencies
+monitoring:
+  enabled: false
+  serviceMonitor:
+    enabled: false
+  grafana:
+    enabled: false
+  prometheusRule:
+    enabled: false
+
+# Keep all other default configurations
+# This file inherits from values.yaml but overrides monitoring settings

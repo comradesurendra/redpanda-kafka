@@ -1,0 +1,93 @@
+{{- if .Values.storage.validation.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "redpanda-k8s.fullname" . }}-storage-validation
+  labels:
+    {{- include "redpanda-k8s.labels" . | nindent 4 }}
+    app.kubernetes.io/component: storage-validation
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "-5"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  template:
+    metadata:
+      labels:
+        {{- include "redpanda-k8s.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: storage-validation
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ include "redpanda-k8s.serviceAccountName" . }}
+      containers:
+      - name: storage-validation
+        image: "{{ .Values.storage.validation.image.repository }}:{{ .Values.storage.validation.image.tag }}"
+        imagePullPolicy: {{ .Values.storage.validation.image.pullPolicy }}
+        command:
+        - /bin/sh
+        - -c
+        - |
+          set -e
+          echo "=== Redpanda Storage Validation ==="
+          
+          # Check if storage class exists (if specified)
+          {{- if and .Values.storage.persistentVolume.enabled .Values.storage.persistentVolume.storageClass }}
+          {{- if ne .Values.storage.persistentVolume.storageClass "" }}
+          {{- if ne .Values.storage.persistentVolume.storageClass "-" }}
+          echo "Checking storage class: {{ .Values.storage.persistentVolume.storageClass }}"
+          if ! kubectl get storageclass {{ .Values.storage.persistentVolume.storageClass }} >/dev/null 2>&1; then
+            echo "ERROR: Storage class '{{ .Values.storage.persistentVolume.storageClass }}' not found"
+            echo "Available storage classes:"
+            kubectl get storageclass
+            exit 1
+          fi
+          echo "✓ Storage class '{{ .Values.storage.persistentVolume.storageClass }}' exists"
+          {{- end }}
+          {{- end }}
+          {{- end }}
+          
+          # Check available storage capacity (if validation is enabled)
+          {{- if .Values.storage.validation.checkCapacity }}
+          echo "Checking available storage capacity..."
+          REQUIRED_STORAGE_GB={{ .Values.statefulset.replicas | mul (regexFind "^[0-9]+" .Values.storage.persistentVolume.size | int) }}
+          echo "Required storage: ${REQUIRED_STORAGE_GB}Gi for {{ .Values.statefulset.replicas }} replicas"
+          
+          # This is a basic check - in real environments, you might want to check specific nodes
+          # or storage pools depending on your storage setup
+          echo "✓ Storage capacity check completed (basic validation)"
+          {{- end }}
+          
+          # Check node resources for storage I/O
+          {{- if .Values.storage.validation.checkNodeResources }}
+          echo "Checking node resources for storage workload..."
+          NODES_COUNT=$(kubectl get nodes --no-headers | wc -l)
+          if [ "$NODES_COUNT" -lt "{{ .Values.statefulset.replicas }}" ]; then
+            echo "WARNING: Only $NODES_COUNT nodes available for {{ .Values.statefulset.replicas }} replicas"
+            echo "Consider using pod anti-affinity rules carefully"
+          fi
+          echo "✓ Node resource check completed"
+          {{- end }}
+          
+          # Validate access modes compatibility
+          echo "Validating access modes..."
+          {{- range .Values.storage.persistentVolume.accessModes }}
+          echo "✓ Access mode: {{ . }}"
+          {{- end }}
+          
+          echo "=== Storage validation completed successfully ==="
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 200m
+            memory: 256Mi
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

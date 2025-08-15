@@ -1,0 +1,74 @@
+{{- if .Values.monitoring.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "redpanda-k8s.fullname" . }}-monitoring-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "redpanda-k8s.labels" . | nindent 4 }}
+    app.kubernetes.io/component: monitoring
+data:
+  prometheus-config.yml: |
+    # Prometheus scraping configuration for Redpanda
+    scrape_configs:
+      - job_name: 'redpanda'
+        static_configs:
+          - targets:
+            {{- range $i := until (int .Values.statefulset.replicas) }}
+            - '{{ include "redpanda-k8s.fullname" $ }}-{{ $i }}.{{ include "redpanda-k8s.fullname" $ }}-headless.{{ $.Release.Namespace }}.svc.cluster.local:{{ $.Values.service.ports.metrics }}'
+            {{- end }}
+        scrape_interval: {{ .Values.monitoring.serviceMonitor.interval | default "30s" }}
+        scrape_timeout: {{ .Values.monitoring.serviceMonitor.scrapeTimeout | default "10s" }}
+        metrics_path: {{ .Values.monitoring.serviceMonitor.path | default "/metrics" }}
+        
+  alertmanager-config.yml: |
+    # Alertmanager configuration for Redpanda alerts
+    route:
+      group_by: ['alertname', 'service']
+      group_wait: 10s
+      group_interval: 10s
+      repeat_interval: 1h
+      receiver: 'redpanda-alerts'
+    
+    receivers:
+      - name: 'redpanda-alerts'
+        # Configure your notification channels here
+        # Example: Slack, email, PagerDuty, etc.
+        
+  monitoring-queries.yml: |
+    # Useful Prometheus queries for Redpanda monitoring
+    queries:
+      cluster_health:
+        - name: "Broker Availability"
+          query: "up{job=\"{{ include "redpanda-k8s.fullname" . }}\"}"
+        - name: "Cluster Size"
+          query: "count(up{job=\"{{ include "redpanda-k8s.fullname" . }}\"})"
+        - name: "Healthy Brokers"
+          query: "count(up{job=\"{{ include "redpanda-k8s.fullname" . }}\"} == 1)"
+      
+      performance:
+        - name: "Request Rate"
+          query: "sum(rate(redpanda_kafka_request_total[5m]))"
+        - name: "Request Latency P99"
+          query: "histogram_quantile(0.99, rate(redpanda_kafka_request_latency_seconds_bucket[5m]))"
+        - name: "Throughput (Bytes/sec)"
+          query: "sum(rate(redpanda_kafka_request_bytes_total[5m]))"
+      
+      resources:
+        - name: "Disk Usage"
+          query: "(redpanda_storage_disk_used_bytes / redpanda_storage_disk_total_bytes) * 100"
+        - name: "Memory Usage"
+          query: "(container_memory_usage_bytes{pod=~\"{{ include "redpanda-k8s.fullname" . }}-.*\"} / container_spec_memory_limit_bytes) * 100"
+        - name: "CPU Usage"
+          query: "rate(container_cpu_usage_seconds_total{pod=~\"{{ include "redpanda-k8s.fullname" . }}-.*\"}[5m]) * 100"
+      
+      kafka_metrics:
+        - name: "Topic Count"
+          query: "redpanda_cluster_topics"
+        - name: "Partition Count"
+          query: "redpanda_cluster_partitions"
+        - name: "Under-replicated Partitions"
+          query: "redpanda_cluster_partition_under_replicated_replicas"
+        - name: "Leader Elections"
+          query: "rate(redpanda_cluster_partition_leader_elections_total[5m])"
+{{- end }}

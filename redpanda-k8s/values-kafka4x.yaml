@@ -1,0 +1,167 @@
+# Redpanda Helm Chart Values - Kafka 4.x Compatibility Configuration
+# This configuration file is optimized for Kafka 4.x API compatibility
+
+# Redpanda image configuration
+image:
+  repository: redpandadata/redpanda
+  tag: "latest"
+  pullPolicy: IfNotPresent
+
+# StatefulSet configuration for high availability
+statefulset:
+  replicas: 3
+  updateStrategy:
+    type: RollingUpdate
+  podManagementPolicy: Parallel
+
+# Resource configuration optimized for Kafka 4.x workloads
+resources:
+  requests:
+    cpu: 1000m
+    memory: 2Gi
+  limits:
+    cpu: 2000m
+    memory: 4Gi
+
+# Storage configuration
+storage:
+  persistentVolume:
+    enabled: true
+    size: 100Gi
+    storageClass: ""
+    accessModes:
+      - ReadWriteOnce
+
+# Service configuration
+service:
+  type: ClusterIP
+  ports:
+    kafka: 9092
+    admin: 9644
+    rpc: 33145
+    metrics: 9644
+
+# Headless service for broker discovery
+headlessService:
+  enabled: true
+
+# Kafka 4.x compatibility configuration
+config:
+  cluster:
+    # Core Kafka 4.x API compatibility
+    kafka_api_version: "4.0"
+    enable_transactions: true
+    enable_idempotence: true
+    
+    # Transaction coordinator settings for Kafka 4.x
+    transaction_coordinator_replication: 3
+    transaction_coordinator_partitions: 50
+    
+    # Consumer group coordinator settings
+    group_initial_rebalance_delay: "3s"
+    group_new_member_join_timeout: "5s"
+    
+    # Performance settings optimized for Kafka 4.x
+    log_segment_size: 1073741824  # 1GB
+    log_retention_ms: 604800000   # 7 days
+    
+    # Producer settings for Kafka 4.x compatibility
+    producer_batch_max_bytes: 1048576  # 1MB
+    producer_linger_ms: 5
+    
+    # Consumer settings for Kafka 4.x compatibility
+    fetch_max_bytes: 52428800  # 50MB
+    fetch_min_bytes: 1
+    
+    # Topic configuration
+    auto_create_topics_enabled: true
+    default_topic_replications: 3
+    topic_partitions_per_shard: 1000
+    topic_memory_per_partition: 1048576  # 1MB
+    
+    # Compaction settings
+    compaction_ctrl_update_interval_ms: 10000
+    compaction_ctrl_backlog_size: 1000
+    
+    # Rack awareness (optional)
+    enable_rack_awareness: true
+    rack_id: ""
+
+# Pod anti-affinity for high availability
+affinity:
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          labelSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                  - redpanda
+          topologyKey: kubernetes.io/hostname
+
+# Security context
+securityContext:
+  runAsUser: 101
+  runAsGroup: 101
+  fsGroup: 101
+
+# Monitoring configuration
+monitoring:
+  enabled: true
+  serviceMonitor:
+    enabled: true
+    interval: 30s
+    scrapeTimeout: 10s
+  grafana:
+    enabled: true
+    dashboards:
+      enabled: true
+      labels:
+        grafana_dashboard: "1"
+  prometheusRule:
+    enabled: true
+
+# Authentication (disabled by default for simplicity)
+auth:
+  enabled: false
+  sasl:
+    enabled: false
+
+# TLS (disabled by default for simplicity)
+tls:
+  enabled: false
+
+# Network policy (disabled by default)
+networkPolicy:
+  enabled: false
+
+# Service account
+serviceAccount:
+  create: true
+
+# Dashboard configuration
+dashboard:
+  enabled: true
+  replicas: 1
+  image:
+    repository: redpandadata/console
+    tag: "v2.3.8"
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 8080
+  ingress:
+    enabled: false
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  config:
+    logLevel: "info"
+    topicDocumentation:
+      enabled: true

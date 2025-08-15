@@ -1,0 +1,134 @@
+{{- if .Values.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "redpanda-k8s.fullname" . }}
+  labels:
+    {{- include "redpanda-k8s.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "redpanda-k8s.selectorLabels" . | nindent 6 }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    # Allow inter-broker communication (RPC)
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "redpanda-k8s.selectorLabels" . | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.service.ports.rpc }}
+    
+    # Allow Kafka API access
+    - from:
+        {{- if .Values.networkPolicy.ingress.allowedNamespaces }}
+        {{- range .Values.networkPolicy.ingress.allowedNamespaces }}
+        - namespaceSelector:
+            matchLabels:
+              name: {{ . }}
+        {{- end }}
+        {{- end }}
+        {{- if .Values.networkPolicy.ingress.allowedPods }}
+        {{- range .Values.networkPolicy.ingress.allowedPods }}
+        - podSelector:
+            matchLabels:
+              {{- toYaml . | nindent 14 }}
+        {{- end }}
+        {{- end }}
+        {{- if .Values.networkPolicy.ingress.allowedCIDRs }}
+        {{- range .Values.networkPolicy.ingress.allowedCIDRs }}
+        - ipBlock:
+            cidr: {{ . }}
+        {{- end }}
+        {{- end }}
+        {{- if not (or .Values.networkPolicy.ingress.allowedNamespaces .Values.networkPolicy.ingress.allowedPods .Values.networkPolicy.ingress.allowedCIDRs) }}
+        # Allow from same namespace if no specific rules defined
+        - namespaceSelector:
+            matchLabels:
+              name: {{ .Release.Namespace }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.service.ports.kafka }}
+        - protocol: TCP
+          port: {{ .Values.service.ports.admin }}
+    
+    {{- if .Values.monitoring.enabled }}
+    # Allow Prometheus scraping
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              name: monitoring
+        - namespaceSelector:
+            matchLabels:
+              name: prometheus
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: {{ .Values.service.ports.metrics }}
+    {{- end }}
+  
+  egress:
+    {{- if .Values.networkPolicy.egress.allowDNS }}
+    # Allow DNS resolution
+    - to: []
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    {{- end }}
+    
+    # Allow inter-broker communication
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "redpanda-k8s.selectorLabels" . | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.service.ports.rpc }}
+        - protocol: TCP
+          port: {{ .Values.service.ports.kafka }}
+        - protocol: TCP
+          port: {{ .Values.service.ports.admin }}
+    
+    {{- if .Values.networkPolicy.egress.allowedDestinations }}
+    # Allow traffic to specific destinations
+    {{- range .Values.networkPolicy.egress.allowedDestinations }}
+    - to:
+        {{- if .namespaceSelector }}
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .namespaceSelector | nindent 14 }}
+        {{- end }}
+        {{- if .podSelector }}
+        - podSelector:
+            matchLabels:
+              {{- toYaml .podSelector | nindent 14 }}
+        {{- end }}
+        {{- if .ipBlock }}
+        - ipBlock:
+            cidr: {{ .ipBlock.cidr }}
+            {{- if .ipBlock.except }}
+            except:
+              {{- range .ipBlock.except }}
+              - {{ . }}
+              {{- end }}
+            {{- end }}
+        {{- end }}
+      {{- if .ports }}
+      ports:
+        {{- range .ports }}
+        - protocol: {{ .protocol | default "TCP" }}
+          port: {{ .port }}
+        {{- end }}
+      {{- end }}
+    {{- end }}
+    {{- end }}
+---
+{{- end }}

@@ -1,0 +1,468 @@
+# Default values for redpanda-k8s
+# This is a YAML-formatted file.
+
+# Redpanda image configuration
+image:
+  repository: redpandadata/redpanda
+  tag: "latest"
+  pullPolicy: IfNotPresent
+
+# StatefulSet configuration
+statefulset:
+  replicas: 3
+  updateStrategy:
+    type: RollingUpdate
+  podManagementPolicy: Parallel
+
+# Resource configuration
+resources:
+  requests:
+    cpu: 1000m
+    memory: 2Gi
+  limits:
+    cpu: 2000m
+    memory: 4Gi
+
+# Storage configuration
+storage:
+  # Persistent volume configuration for Redpanda data
+  persistentVolume:
+    enabled: true
+    size: 100Gi
+    # Storage class for persistent volumes
+    # Use "" for default storage class, "-" for no storage class
+    storageClass: ""
+    accessModes:
+      - ReadWriteOnce
+    # Optional annotations for PVCs
+    annotations: {}
+    # Optional subPath for volume mounts
+    subPath: ""
+    # Optional selector for PV binding
+    selector: {}
+  
+  # EmptyDir configuration (used when persistentVolume.enabled is false)
+  emptyDir:
+    # Optional size limit for emptyDir volumes
+    sizeLimit: ""
+  
+  # Additional volume claim templates for extra storage needs
+  additionalVolumeClaimTemplates: []
+  # Example:
+  # - name: logs
+  #   size: 50Gi
+  #   storageClass: ""
+  #   accessModes:
+  #     - ReadWriteOnce
+  #   annotations: {}
+  
+  # Additional volume mounts for the Redpanda container
+  additionalVolumeMounts: []
+  # Example:
+  # - name: logs
+  #   mountPath: /var/lib/redpanda/logs
+  
+  # Additional volumes (used when persistentVolume.enabled is false)
+  additionalVolumes: []
+  # Example:
+  # - name: logs
+  #   spec:
+  #     emptyDir: {}
+  
+  # Storage validation configuration
+  validation:
+    # Enable pre-deployment storage validation
+    enabled: true
+    # Container image for validation job
+    image:
+      repository: bitnami/kubectl
+      tag: "latest"
+      pullPolicy: IfNotPresent
+    # Check available storage capacity
+    checkCapacity: true
+    # Check node resources for storage workload
+    checkNodeResources: true
+  
+  # Storage monitoring configuration
+  monitoring:
+    # Enable storage monitoring alerts and dashboards
+    enabled: true
+    # Disk usage warning threshold (percentage)
+    diskUsageThreshold: 80
+    # Disk usage critical threshold (percentage)
+    diskUsageCriticalThreshold: 90
+  
+  # Storage troubleshooting guide
+  troubleshooting:
+    # Enable storage troubleshooting ConfigMap
+    enabled: true
+
+# Service configuration
+service:
+  type: ClusterIP
+  ports:
+    kafka: 9092
+    admin: 9644
+    rpc: 33145
+    metrics: 9644  # Prometheus metrics port (same as admin for Redpanda)
+  # Optional annotations for the ClusterIP service
+  annotations: {}
+  # Example annotations:
+  # annotations:
+  #   service.beta.kubernetes.io/aws-load-balancer-type: nlb
+
+# Headless service for StatefulSet
+headlessService:
+  enabled: true
+  # Optional annotations for the headless service
+  annotations: {}
+  # Example annotations:
+  # annotations:
+  #   service.alpha.kubernetes.io/tolerate-unready-endpoints: "true"
+
+# Redpanda configuration
+config:
+  cluster:
+    # Kafka 4.x API compatibility settings
+    kafka_api_version: "4.0"
+    enable_transactions: true
+    enable_idempotence: true
+    
+    # Transaction coordinator configuration for Kafka 4.x
+    transaction_coordinator_replication: 3
+    transaction_coordinator_partitions: 50
+    
+    # Consumer group coordinator configuration
+    group_initial_rebalance_delay: "3s"
+    group_new_member_join_timeout: "5s"
+    
+    # Kafka 4.x protocol features (KRaft mode - experimental)
+    enable_kraft: false
+    kraft_mode: false
+    
+    # Performance settings
+    log_segment_size: 1073741824  # 1GB
+    log_retention_ms: 604800000   # 7 days
+    
+    # Cluster settings
+    auto_create_topics_enabled: true
+    default_topic_replications: 3
+    
+    # Additional Kafka 4.x compatibility settings
+    enable_rack_awareness: true
+    rack_id: ""
+    
+    # Producer settings for Kafka 4.x compatibility
+    producer_batch_max_bytes: 1048576  # 1MB
+    producer_linger_ms: 5
+    
+    # Consumer settings for Kafka 4.x compatibility
+    fetch_max_bytes: 52428800  # 50MB
+    fetch_min_bytes: 1
+    
+    # Topic configuration defaults
+    topic_partitions_per_shard: 1000
+    topic_memory_per_partition: 1048576  # 1MB
+    
+    # Compaction settings for Kafka 4.x compatibility
+    compaction_ctrl_update_interval_ms: 10000
+    compaction_ctrl_backlog_size: 1000
+
+# Pod anti-affinity for high availability
+affinity:
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          labelSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                  - redpanda
+          topologyKey: kubernetes.io/hostname
+
+# Security context
+securityContext:
+  runAsUser: 101
+  runAsGroup: 101
+  fsGroup: 101
+
+# Monitoring configuration
+monitoring:
+  enabled: true
+  # Prometheus ServiceMonitor configuration
+  serviceMonitor:
+    enabled: true
+    namespace: ""
+    labels: {}
+    annotations: {}
+    interval: 30s
+    scrapeTimeout: 10s
+    path: /metrics
+    # Additional metric relabeling
+    metricRelabelings: []
+    # Additional relabeling
+    relabelings: []
+  # Grafana dashboard configuration
+  grafana:
+    enabled: true
+    # Dashboard configuration
+    dashboards:
+      enabled: true
+      labels:
+        grafana_dashboard: "1"
+      annotations: {}
+  # Alerting rules configuration
+  prometheusRule:
+    enabled: true
+    namespace: ""
+    labels: {}
+    annotations: {}
+    # Alert thresholds
+    alerts:
+      brokerDown:
+        enabled: true
+        threshold: 1
+      highLatency:
+        enabled: true
+        threshold: 100  # milliseconds
+      diskUsage:
+        enabled: true
+        threshold: 85   # percentage
+      memoryUsage:
+        enabled: true
+        threshold: 90   # percentage
+      cpuUsage:
+        enabled: true
+        threshold: 80   # percentage
+
+# Authentication configuration
+auth:
+  enabled: false
+  sasl:
+    enabled: false
+    mechanism: SCRAM-SHA-256
+    # Users configuration (will be stored in secrets)
+    users: []
+    # Example:
+    # - username: admin
+    #   password: admin-password
+    #   mechanism: SCRAM-SHA-256
+    # - username: user1
+    #   password: user1-password
+    #   mechanism: SCRAM-SHA-256
+    
+    # Superuser configuration
+    superuser:
+      username: admin
+      # Password will be generated if not provided
+      password: ""
+
+# TLS configuration
+tls:
+  enabled: false
+  # TLS configuration for Kafka API
+  kafka:
+    enabled: false
+    # Certificate configuration
+    cert:
+      # Use existing secret or create new one
+      existingSecret: ""
+      # Certificate files in the secret
+      certFile: tls.crt
+      keyFile: tls.key
+      caFile: ca.crt
+    # Require client authentication
+    requireClientAuth: false
+  
+  # TLS configuration for Admin API
+  admin:
+    enabled: false
+    cert:
+      existingSecret: ""
+      certFile: tls.crt
+      keyFile: tls.key
+      caFile: ca.crt
+    requireClientAuth: false
+  
+  # TLS configuration for RPC (inter-broker communication)
+  rpc:
+    enabled: false
+    cert:
+      existingSecret: ""
+      certFile: tls.crt
+      keyFile: tls.key
+      caFile: ca.crt
+
+# Network security configuration
+networkPolicy:
+  enabled: false
+  # Ingress rules for allowed traffic
+  ingress:
+    # Allow traffic from specific namespaces
+    allowedNamespaces: []
+    # Allow traffic from specific pods
+    allowedPods: []
+    # Allow traffic from specific IP blocks
+    allowedCIDRs: []
+  # Egress rules for outbound traffic
+  egress:
+    # Allow DNS resolution
+    allowDNS: true
+    # Allow traffic to specific destinations
+    allowedDestinations: []
+
+# Node selector and tolerations
+nodeSelector: {}
+tolerations: []
+
+# Additional labels and annotations
+labels: {}
+annotations: {}
+
+# Service account
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+# Dashboard configuration (Redpanda Console)
+dashboard:
+  # Enable web dashboard
+  enabled: true
+  
+  # Number of dashboard replicas
+  replicas: 1
+  
+  # Dashboard image configuration
+  image:
+    repository: redpandadata/console
+    tag: "v2.3.8"
+    pullPolicy: IfNotPresent
+  
+  # Dashboard service configuration
+  service:
+    type: ClusterIP
+    port: 8080
+    # Optional annotations for the dashboard service
+    annotations: {}
+    # Optional load balancer configuration
+    loadBalancerIP: ""
+    loadBalancerSourceRanges: []
+    # Optional cluster IP
+    clusterIP: ""
+    # Optional external IPs
+    externalIPs: []
+    # Optional node port (for NodePort service type)
+    nodePort: ""
+  
+  # Dashboard ingress configuration
+  ingress:
+    enabled: false
+    className: ""
+    annotations: {}
+      # kubernetes.io/ingress.class: nginx
+      # kubernetes.io/tls-acme: "true"
+      # nginx.ingress.kubernetes.io/rewrite-target: /
+    hosts:
+      - host: redpanda-console.local
+        paths:
+          - path: /
+            pathType: Prefix
+    tls: []
+    #  - secretName: redpanda-console-tls
+    #    hosts:
+    #      - redpanda-console.local
+  
+  # Dashboard resource configuration
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  
+  # Dashboard configuration
+  config:
+    # Base path for the dashboard (useful behind reverse proxy)
+    basePath: ""
+    # Set base path from X-Forwarded-Prefix header
+    setBasePathFromXForwardedPrefix: false
+    # Strip prefix from requests
+    stripPrefix: false
+    # Log level (debug, info, warn, error)
+    logLevel: "info"
+    
+    # Topic documentation configuration
+    topicDocumentation:
+      enabled: true
+    
+    # Kafka Connect integration
+    connect:
+      enabled: false
+      clusterName: "local"
+      url: "http://kafka-connect:8083"
+      username: ""
+      password: ""
+      tls:
+        enabled: false
+        caFilepath: "/etc/ssl/certs/ca.crt"
+        certFilepath: "/etc/ssl/certs/tls.crt"
+        keyFilepath: "/etc/ssl/certs/tls.key"
+        insecureSkipTlsVerify: false
+    
+    # Schema Registry integration
+    schemaRegistry:
+      enabled: false
+      urls:
+        - "http://schema-registry:8081"
+      username: ""
+      password: ""
+      tls:
+        enabled: false
+        caFilepath: "/etc/ssl/certs/ca.crt"
+        certFilepath: "/etc/ssl/certs/tls.crt"
+        keyFilepath: "/etc/ssl/certs/tls.key"
+        insecureSkipTlsVerify: false
+    
+    # Enterprise features (if available)
+    enterprise:
+      # RBAC configuration
+      rbac:
+        enabled: false
+      # SSO configuration
+      sso:
+        enabled: false
+    
+    # Analytics configuration
+    analytics:
+      enabled: false
+  
+  # Security context for dashboard pods
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 99
+    runAsGroup: 99
+    fsGroup: 99
+  
+  # Security context for dashboard container
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    runAsNonRoot: true
+    runAsUser: 99
+    runAsGroup: 99
+    capabilities:
+      drop:
+        - ALL
+  
+  # Node selector for dashboard pods
+  nodeSelector: {}
+  
+  # Tolerations for dashboard pods
+  tolerations: []
+  
+  # Affinity for dashboard pods
+  affinity: {}

@@ -1,0 +1,97 @@
+{{- if .Values.auth.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "redpanda-k8s.fullname" . }}-security
+  labels:
+    {{- include "redpanda-k8s.labels" . | nindent 4 }}
+data:
+  # Security configuration scripts and utilities
+  create-users.sh: |
+    #!/bin/bash
+    set -e
+    
+    # Wait for Redpanda to be ready
+    until rpk cluster info; do
+      echo "Waiting for Redpanda to be ready..."
+      sleep 5
+    done
+    
+    {{- if .Values.auth.sasl.enabled }}
+    # Create SASL users
+    {{- range .Values.auth.sasl.users }}
+    echo "Creating user: {{ .username }}"
+    rpk acl user create {{ .username }} --password {{ .password }} --mechanism {{ .mechanism | lower | replace "-" "_" }} || true
+    {{- end }}
+    
+    # Set superuser permissions
+    echo "Setting superuser permissions for: {{ .Values.auth.sasl.superuser.username }}"
+    rpk acl create --allow-principal User:{{ .Values.auth.sasl.superuser.username }} --operation all --topic "*" || true
+    rpk acl create --allow-principal User:{{ .Values.auth.sasl.superuser.username }} --operation all --group "*" || true
+    {{- end }}
+    
+    echo "User creation completed"
+  
+  security-check.sh: |
+    #!/bin/bash
+    set -e
+    
+    echo "Running security checks..."
+    
+    {{- if .Values.auth.sasl.enabled }}
+    # Check SASL configuration
+    echo "Checking SASL configuration..."
+    rpk cluster config get enable_sasl || echo "SASL not enabled"
+    {{- end }}
+    
+    {{- if .Values.tls.kafka.enabled }}
+    # Check TLS configuration
+    echo "Checking TLS configuration..."
+    openssl s_client -connect localhost:{{ .Values.service.ports.kafka }} -servername $(hostname) < /dev/null || echo "TLS check failed"
+    {{- end }}
+    
+    # Check network connectivity
+    echo "Checking network connectivity..."
+    rpk cluster info
+    
+    echo "Security checks completed"
+  
+  {{- if .Values.tls.enabled }}
+  tls-setup.sh: |
+    #!/bin/bash
+    set -e
+    
+    echo "Setting up TLS certificates..."
+    
+    # Verify certificate files exist
+    {{- if .Values.tls.kafka.enabled }}
+    if [ -f "/etc/tls/kafka/{{ .Values.tls.kafka.cert.certFile }}" ]; then
+      echo "Kafka TLS certificate found"
+      openssl x509 -in "/etc/tls/kafka/{{ .Values.tls.kafka.cert.certFile }}" -text -noout | head -20
+    else
+      echo "Warning: Kafka TLS certificate not found"
+    fi
+    {{- end }}
+    
+    {{- if .Values.tls.admin.enabled }}
+    if [ -f "/etc/tls/admin/{{ .Values.tls.admin.cert.certFile }}" ]; then
+      echo "Admin TLS certificate found"
+      openssl x509 -in "/etc/tls/admin/{{ .Values.tls.admin.cert.certFile }}" -text -noout | head -20
+    else
+      echo "Warning: Admin TLS certificate not found"
+    fi
+    {{- end }}
+    
+    {{- if .Values.tls.rpc.enabled }}
+    if [ -f "/etc/tls/rpc/{{ .Values.tls.rpc.cert.certFile }}" ]; then
+      echo "RPC TLS certificate found"
+      openssl x509 -in "/etc/tls/rpc/{{ .Values.tls.rpc.cert.certFile }}" -text -noout | head -20
+    else
+      echo "Warning: RPC TLS certificate not found"
+    fi
+    {{- end }}
+    
+    echo "TLS setup completed"
+  {{- end }}
+---
+{{- end }}

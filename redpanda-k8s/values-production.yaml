@@ -1,0 +1,249 @@
+# Production environment values for redpanda-k8s
+# This file extends the base values.yaml with production-specific configurations
+
+# Redpanda image configuration
+image:
+  repository: redpandadata/redpanda
+  tag: "v23.2.15"  # Use specific stable version for production
+  pullPolicy: IfNotPresent
+
+# StatefulSet configuration - production scale
+statefulset:
+  replicas: 5  # Increased for production
+  updateStrategy:
+    type: RollingUpdate
+  podManagementPolicy: OrderedReady  # More controlled for production
+
+# Resource configuration - production scale
+resources:
+  requests:
+    cpu: 2000m
+    memory: 4Gi
+  limits:
+    cpu: 4000m
+    memory: 8Gi
+
+# Storage configuration - production scale
+storage:
+  persistentVolume:
+    enabled: true
+    size: 500Gi  # Large volumes for production
+    storageClass: "fast-ssd"  # Use high-performance storage class
+    accessModes:
+      - ReadWriteOnce
+  
+  validation:
+    enabled: true
+    checkCapacity: true
+    checkNodeResources: true
+  
+  monitoring:
+    enabled: true
+    diskUsageThreshold: 80
+    diskUsageCriticalThreshold: 90
+
+# Service configuration
+service:
+  type: ClusterIP
+  ports:
+    kafka: 9092
+    admin: 9644
+    rpc: 33145
+    metrics: 9644
+  annotations:
+    service.beta.kubernetes.io/aws-load-balancer-type: nlb
+
+# Redpanda configuration - production optimized
+config:
+  cluster:
+    kafka_api_version: "4.0"
+    enable_transactions: true
+    enable_idempotence: true
+    
+    # Performance settings - production optimized
+    log_segment_size: 1073741824  # 1GB
+    log_retention_ms: 604800000   # 7 days
+    
+    # Cluster settings
+    auto_create_topics_enabled: false  # Disabled for production
+    default_topic_replications: 3
+
+# Pod anti-affinity - strict for production
+affinity:
+  podAntiAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      - labelSelector:
+          matchExpressions:
+            - key: app.kubernetes.io/name
+              operator: In
+              values:
+                - redpanda
+        topologyKey: kubernetes.io/hostname
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          labelSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                  - redpanda
+          topologyKey: topology.kubernetes.io/zone
+
+# Node selector for production nodes
+nodeSelector:
+  node-type: compute-optimized
+
+# Tolerations for dedicated nodes
+tolerations:
+  - key: "dedicated"
+    operator: "Equal"
+    value: "redpanda"
+    effect: "NoSchedule"
+
+# Monitoring configuration - comprehensive for production
+monitoring:
+  enabled: true
+  serviceMonitor:
+    enabled: true
+    interval: 15s  # More frequent scraping
+    scrapeTimeout: 10s
+  grafana:
+    enabled: true
+    dashboards:
+      enabled: true
+      labels:
+        grafana_dashboard: "1"
+        environment: "production"
+  prometheusRule:
+    enabled: true
+    alerts:
+      brokerDown:
+        enabled: true
+        threshold: 1
+      highLatency:
+        enabled: true
+        threshold: 50   # Strict threshold for production
+      diskUsage:
+        enabled: true
+        threshold: 85
+      memoryUsage:
+        enabled: true
+        threshold: 90
+      cpuUsage:
+        enabled: true
+        threshold: 80
+
+# Authentication - enabled for production
+auth:
+  enabled: true
+  sasl:
+    enabled: true
+    mechanism: SCRAM-SHA-256
+    superuser:
+      username: admin
+      # Password should be provided via secret
+
+# TLS - enabled for production
+tls:
+  enabled: true
+  kafka:
+    enabled: true
+    requireClientAuth: true
+  admin:
+    enabled: true
+    requireClientAuth: true
+  rpc:
+    enabled: true
+
+# Network security - strict for production
+networkPolicy:
+  enabled: true
+  ingress:
+    allowedNamespaces:
+      - application-namespace
+      - monitoring-namespace
+    allowedCIDRs:
+      - "10.0.0.0/8"  # Internal network only
+  egress:
+    allowDNS: true
+
+# Additional labels for production
+labels:
+  environment: production
+  team: platform
+  cost-center: infrastructure
+  backup: "required"
+  monitoring: "critical"
+
+annotations:
+  deployment.kubernetes.io/revision: "1"
+  environment: production
+  backup.kubernetes.io/schedule: "0 2 * * *"
+
+# Dashboard configuration for production
+dashboard:
+  enabled: true
+  replicas: 2  # Multiple replicas for HA in production
+  
+  image:
+    repository: redpandadata/console
+    tag: "v2.3.8"
+    pullPolicy: IfNotPresent
+  
+  service:
+    type: ClusterIP
+    port: 8080
+    annotations:
+      service.beta.kubernetes.io/aws-load-balancer-type: nlb
+  
+  ingress:
+    enabled: true
+    className: "nginx"
+    annotations:
+      nginx.ingress.kubernetes.io/rewrite-target: /
+      nginx.ingress.kubernetes.io/ssl-redirect: "true"
+      nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+      cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    hosts:
+      - host: redpanda-console.company.com
+        paths:
+          - path: /
+            pathType: Prefix
+    tls:
+      - secretName: redpanda-console-tls
+        hosts:
+          - redpanda-console.company.com
+  
+  resources:
+    requests:
+      cpu: 200m
+      memory: 256Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+  
+  config:
+    logLevel: "info"
+    topicDocumentation:
+      enabled: true
+    # Enable enterprise features if available
+    enterprise:
+      rbac:
+        enabled: false  # Configure based on requirements
+      sso:
+        enabled: false  # Configure based on requirements
+  
+  # Production-specific affinity to spread across nodes
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            labelSelector:
+              matchExpressions:
+                - key: app.kubernetes.io/component
+                  operator: In
+                  values:
+                    - dashboard
+            topologyKey: kubernetes.io/hostname
